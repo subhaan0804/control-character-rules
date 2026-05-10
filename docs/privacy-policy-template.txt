@@ -1,0 +1,22 @@
+Control Character Rules - Privacy Policy (Template)
+
+Last updated: <DATE>
+
+Control Character Rules processes text content locally in the browser to apply user-defined find/replace rules on user-selected websites.
+
+Data collection and usage:
+1) We do not collect or transmit browsing data, page text, credentials, or personal content to any remote server.
+2) We do not use analytics, ads, tracking pixels, or third-party telemetry.
+3) We store only extension configuration data (domain allowlist and text-replacement rules) in Chrome extension storage.
+
+Storage:
+1) Settings are saved in chrome.storage.sync so that users can keep settings across signed-in Chrome profiles.
+2) Users can remove settings at any time by deleting rules/domains or uninstalling the extension.
+
+Permissions:
+1) storage: to save user rules and domain allowlist.
+2) scripting: to inject the local content script only for user-allowlisted domains.
+3) optional host permissions: requested per domain pattern added by the user.
+
+Contact:
+<SUPPORT_EMAIL_OR_WEBSITE>

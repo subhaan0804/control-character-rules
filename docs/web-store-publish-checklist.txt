@@ -1,0 +1,23 @@
+Chrome Web Store publish checklist (v1)
+
+Package and code:
+- Manifest V3 only.
+- No remote code.
+- Minimal permissions only: storage + scripting + optional host permissions.
+- Verify domain allowlist behavior and no processing outside allowlisted domains.
+
+Store listing:
+- Provide a clear single purpose statement.
+- Include icon/screenshots and accurate description.
+- Explain that replacement rules are user-configurable and local.
+
+Privacy tab:
+- Explain exactly what data is handled.
+- State that processing is local and no page data is sent to servers.
+- Add a privacy policy URL and make sure it matches actual behavior.
+
+Distribution and review:
+- Upload zip package in Chrome Developer Dashboard.
+- Fill permission justifications precisely.
+- Provide testing instructions if needed.
+- Prefer deferred publishing until post-review sanity check.
