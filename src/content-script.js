@@ -1,8 +1,11 @@
 (() => {
-  if (globalThis.__CCR_CONTENT_SCRIPT_LOADED__) {
+  const CS_VERSION = "2";
+  if (globalThis.__CCR_CONTENT_SCRIPT_LOADED__ === CS_VERSION) {
     return;
   }
-  globalThis.__CCR_CONTENT_SCRIPT_LOADED__ = true;
+  // Clean up any previous version's observers and listeners before re-initializing
+  globalThis.__CCR_CONTENT_SCRIPT_CLEANUP__?.();
+  globalThis.__CCR_CONTENT_SCRIPT_LOADED__ = CS_VERSION;
 
   const EXCLUDED_TAG_NAMES = new Set([
     "SCRIPT",
@@ -28,6 +31,7 @@
   let pendingReprocess = false;
 
   let selectorCache = new WeakMap();
+  let messageListener = null;
 
   function shouldSkipElement(element) {
     if (!element || element.nodeType !== Node.ELEMENT_NODE) {
@@ -355,12 +359,12 @@
       try {
         const state = await CCStorage.getState();
         const hostname = globalThis.location.hostname.toLowerCase();
-        const isAllowlisted = CCRules.isHostnameAllowlisted(hostname, state.allowlist);
+        const hasRulesForHost = state.rules.some(r => CCRules.domainMatches(hostname, r.scope?.domainPattern));
 
         const shouldReprocess = pendingReprocess;
         pendingReprocess = false;
 
-        if (!isAllowlisted) {
+        if (!hasRulesForHost) {
           compiledRules = [];
           processedNodeValues = new WeakMap();
           mutationBuffer = [];
@@ -408,7 +412,7 @@
 
   function handleStorageChanged(changes, areaName) {
     if (areaName !== "sync") return;
-    if (!changes.rules && !changes.allowlist) return;
+    if (!changes.rules) return;
 
     void refreshCompiledRules({ reprocess: true });
   }
@@ -462,6 +466,43 @@
       
       installUrlChangeHooks();
       chrome.storage.onChanged.addListener(handleStorageChanged);
+
+      // Register cleanup so the next injected version can tear down this instance
+      globalThis.__CCR_CONTENT_SCRIPT_CLEANUP__ = () => {
+        if (observer) { observer.disconnect(); observer = null; }
+        chrome.storage.onChanged.removeListener(handleStorageChanged);
+        if (messageListener) { chrome.runtime.onMessage.removeListener(messageListener); messageListener = null; }
+        globalThis.__CCR_CONTENT_SCRIPT_CLEANUP__ = undefined;
+      };
+
+      // Listen for scan requests from popup
+      messageListener = (message, sender, sendResponse) => {
+        if (message.type === "ccr-scan-page") {
+          const found = new Set();
+          const walker = document.createTreeWalker(
+            document.body || document.documentElement,
+            NodeFilter.SHOW_TEXT,
+            {
+              acceptNode(node) {
+                return shouldProcessTextNode(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+              }
+            }
+          );
+
+          let node = walker.nextNode();
+          while (node) {
+            const matches = node.nodeValue.match(/[\u0000-\u001f\u007f]/gu);
+            if (matches) {
+              matches.forEach(m => found.add(m));
+            }
+            node = walker.nextNode();
+          }
+          
+          sendResponse({ ok: true, found: Array.from(found) });
+        }
+        return true;
+      };
+      chrome.runtime.onMessage.addListener(messageListener);
 
       // Failsafe: re-scan the entire body after a short delay in case 
       // the initial reprocess happened while the DOM was still mostly empty 

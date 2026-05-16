@@ -4,11 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>CharRules</title>
-    <!-- Premium Typography -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
-    <!-- Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -18,107 +16,134 @@
         <h1><i class="fas fa-wand-magic-sparkles"></i> CharRules <span>Reveal & Replace</span></h1>
       </header>
 
-      <!-- Add Domain Section -->
+      <!-- Current site hero -->
+      <section id="contextHero" class="section hero hidden">
+        <div class="hero-card">
+          <div class="hero-top">
+            <div class="hero-status">
+              <i class="fas fa-shield-halved" id="heroIcon"></i>
+              <div>
+                <h2 id="currentDomainDisplay">current-site.com</h2>
+                <p id="currentStatusText">Not active on this site</p>
+              </div>
+            </div>
+            <button id="disableSiteBtn" class="btn btn-sm btn-danger-outline hidden">
+              <i class="fas fa-power-off"></i> Disable
+            </button>
+          </div>
+
+          <button id="enableCurrentSiteBtn" class="btn-large hidden">
+            <i class="fas fa-power-off"></i> Enable on this site
+          </button>
+
+          <div id="scanResults" class="hero-results hidden">
+            <div class="results-info">
+              <i class="fas fa-circle-dot"></i>
+              <span id="scanCountText"></span>
+            </div>
+            <div id="foundCharsList" class="found-chars"></div>
+          </div>
+
+          <div id="heroMessage" class="message" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <!-- Rules list -->
       <section class="section">
-        <div class="section-title"><i class="fas fa-globe"></i> Allowlist</div>
-        <div class="card">
-          <form id="allowlistForm" class="form-inline">
+        <div class="section-header">
+          <div class="section-title">
+            <i class="fas fa-list-check"></i>
+            <span>Rules</span>
+            <span id="ruleCount" class="badge-count">0</span>
+          </div>
+          <button id="toggleAllBtn" class="btn btn-sm hidden">
+            <i id="toggleAllIcon" class="fas fa-pause"></i>
+            <span id="toggleAllLabel">Pause All</span>
+          </button>
+        </div>
+        <div id="rulesContainer" class="rules-list"></div>
+      </section>
+
+      <!-- Add / Edit Rule -->
+      <section class="section rule-form-section">
+        <div class="section-header">
+          <div class="section-title" id="ruleFormTitle">
+            <i class="fas fa-plus-circle"></i>
+            <span>Add Rule</span>
+          </div>
+        </div>
+
+        <div id="editModeIndicator" class="edit-mode-indicator hidden">
+          <i class="fas fa-pen-to-square"></i>
+          <span>Editing existing rule</span>
+          <button type="button" id="cancelEditBtn" class="btn-link">Cancel</button>
+        </div>
+
+        <form id="ruleForm" class="form-stack" novalidate>
+          <div class="input-group">
+            <label for="ruleDomain">Domain</label>
             <input
-              id="allowlistDomain"
-              name="allowlistDomain"
+              id="ruleDomain"
+              name="ruleDomain"
               type="text"
-              placeholder="google.com"
+              placeholder="example.com"
               required
               autocomplete="off"
               class="input"
             />
-            <button type="submit" class="btn btn-icon" title="Add Domain">
-              <i class="fas fa-plus"></i>
-            </button>
-          </form>
-          <div id="allowlistMessage" class="message" aria-live="polite"></div>
-          <ul id="allowlistList" class="domain-list"></ul>
-        </div>
-      </section>
-
-      <!-- Create Rule Section -->
-      <section class="section">
-        <div class="section-title"><i class="fas fa-plus-circle"></i> New Rule</div>
-        <div class="card">
-          <form id="ruleForm" class="form-stack" novalidate>
-            <div class="input-group">
-              <label for="ruleDomain">Target Domain</label>
-              <select id="ruleDomain" name="ruleDomain" class="input" required>
-                <option value="">Select domain...</option>
-              </select>
-            </div>
-
-            <div class="input-group">
-              <label for="ruleMode">Mode</label>
-              <select id="ruleMode" name="ruleMode" class="input">
-                <option value="plain">Plain</option>
-                <option value="unicode" selected>Unicode</option>
-                <option value="regex">Regex</option>
-              </select>
-            </div>
-
-            <div id="ruleFlagsField" class="input-group hidden">
-              <label for="ruleFlags">Flags</label>
-              <input id="ruleFlags" name="ruleFlags" type="text" value="g" class="input" />
-            </div>
-
-            <div class="input-group">
-              <label for="ruleFindValue">Find</label>
-              <input
-                id="ruleFindValue"
-                name="ruleFindValue"
-                type="text"
-                placeholder="Paste char here"
-                required
-                class="input"
-              />
-            </div>
-
-            <div class="input-group">
-              <label for="ruleReplaceValue">Replace With</label>
-              <input
-                id="ruleReplaceValue"
-                name="ruleReplaceValue"
-                type="text"
-                placeholder="Replacement text"
-                class="input"
-              />
-            </div>
-
-            <div class="rule-actions">
-              <label class="toggle">
-                <input id="ruleEnabled" name="ruleEnabled" type="checkbox" checked />
-                <span class="toggle-slider"></span>
-                <span>Active</span>
-              </label>
-
-              <button type="submit" class="btn">
-                <i class="fas fa-save"></i> Save Rule
-              </button>
-            </div>
-          </form>
-          <div id="ruleMessage" class="message" aria-live="polite"></div>
-        </div>
-      </section>
-
-      <!-- Rules List Section -->
-      <section class="section">
-        <div class="section-title">
-          <i class="fas fa-list-check"></i> 
-          <span>Your Rules</span>
-          <span id="ruleCount" class="badge-count">0</span>
-        </div>
-        <div id="rulesContainer" class="rules-list">
-          <div class="empty-state">
-            <i class="fas fa-ghost"></i>
-            <p>No rules active for this site.</p>
           </div>
-        </div>
+
+          <div class="input-group">
+            <label for="ruleMode">Mode</label>
+            <select id="ruleMode" name="ruleMode" class="input">
+              <option value="plain">Plain</option>
+              <option value="unicode" selected>Unicode</option>
+              <option value="regex">Regex</option>
+            </select>
+          </div>
+
+          <div id="ruleFlagsField" class="input-group hidden">
+            <label for="ruleFlags">Flags</label>
+            <input id="ruleFlags" name="ruleFlags" type="text" value="g" class="input" />
+          </div>
+
+          <div class="input-group">
+            <label for="ruleFindValue">Find</label>
+            <input
+              id="ruleFindValue"
+              name="ruleFindValue"
+              type="text"
+              placeholder="Paste character here"
+              required
+              class="input"
+            />
+            <div id="findPreview" class="find-preview hidden"></div>
+          </div>
+
+          <div class="input-group">
+            <label for="ruleReplaceValue">Replace With</label>
+            <input
+              id="ruleReplaceValue"
+              name="ruleReplaceValue"
+              type="text"
+              placeholder="Replacement (leave empty to strip)"
+              class="input"
+            />
+          </div>
+
+          <div class="rule-actions">
+            <label class="toggle">
+              <input id="ruleEnabled" name="ruleEnabled" type="checkbox" checked />
+              <span class="toggle-slider"></span>
+              <span>Active</span>
+            </label>
+
+            <button type="submit" class="btn" id="ruleSubmitBtn">
+              <i class="fas fa-save"></i> Save Rule
+            </button>
+          </div>
+        </form>
+        <div id="ruleMessage" class="message" aria-live="polite"></div>
       </section>
     </main>
 

@@ -5,14 +5,9 @@
 
   const KEY_SCHEMA_VERSION = "schemaVersion";
   const KEY_RULES = "rules";
-  const KEY_ALLOWLIST = "allowlist";
-  const CURRENT_SCHEMA_VERSION = 1;
+  const CURRENT_SCHEMA_VERSION = 2;
 
   let initializationPromise = null;
-
-  function asArray(value) {
-    return Array.isArray(value) ? value : [];
-  }
 
   function stableStringify(value) {
     try {
@@ -22,41 +17,23 @@
     }
   }
 
-  function normalizeAllowlist(rawAllowlist) {
-    const allowlist = [];
-    const seen = new Set();
-
-    for (const entry of asArray(rawAllowlist)) {
-      const domainPattern = CCRules.normalizeDomainPattern(entry);
-      if (!domainPattern || seen.has(domainPattern)) {
-        continue;
-      }
-      seen.add(domainPattern);
-      allowlist.push(domainPattern);
-    }
-
-    return allowlist;
-  }
-
   function sanitizeState(rawState) {
     const state = rawState && typeof rawState === "object" ? rawState : {};
 
     return {
       schemaVersion: CURRENT_SCHEMA_VERSION,
-      rules: CCRules.sanitizeRulesForStorage(state[KEY_RULES]),
-      allowlist: normalizeAllowlist(state[KEY_ALLOWLIST])
+      rules: CCRules.sanitizeRulesForStorage(state[KEY_RULES])
     };
   }
 
   async function readRawState() {
-    return chrome.storage.sync.get([KEY_SCHEMA_VERSION, KEY_RULES, KEY_ALLOWLIST]);
+    return chrome.storage.sync.get([KEY_SCHEMA_VERSION, KEY_RULES]);
   }
 
   async function writeState(state) {
     await chrome.storage.sync.set({
       [KEY_SCHEMA_VERSION]: state.schemaVersion,
-      [KEY_RULES]: state.rules,
-      [KEY_ALLOWLIST]: state.allowlist
+      [KEY_RULES]: state.rules
     });
   }
 
@@ -66,11 +43,12 @@
 
     const shouldWrite =
       rawState[KEY_SCHEMA_VERSION] !== CURRENT_SCHEMA_VERSION ||
-      stableStringify(rawState[KEY_RULES]) !== stableStringify(sanitizedState.rules) ||
-      stableStringify(rawState[KEY_ALLOWLIST]) !== stableStringify(sanitizedState.allowlist);
+      stableStringify(rawState[KEY_RULES]) !== stableStringify(sanitizedState.rules);
 
     if (shouldWrite) {
       await writeState(sanitizedState);
+      // Remove legacy allowlist key from storage on schema upgrade
+      await chrome.storage.sync.remove("allowlist").catch(() => {});
     }
 
     return sanitizedState;
@@ -97,9 +75,15 @@
     return state.rules;
   }
 
-  async function getAllowlist() {
+  async function getUniqueDomains() {
     const state = await getState();
-    return state.allowlist;
+    const seen = new Set();
+    for (const rule of state.rules) {
+      if (rule.scope?.domainPattern) {
+        seen.add(rule.scope.domainPattern);
+      }
+    }
+    return Array.from(seen).sort();
   }
 
   async function setRules(rawRules) {
@@ -189,13 +173,12 @@
         return { ok: false, error: "Rule not found." };
       }
 
-      // Update rule while preserving ID and timestamp
       const updatedRule = {
         ...validation.normalized,
         id: rawRule.id,
         createdAt: state.rules[index].createdAt
       };
-      
+
       state.rules[index] = CCRules.touchRule(updatedRule);
       await writeState(state);
       return { ok: true, rule: state.rules[index], rules: state.rules };
@@ -204,75 +187,14 @@
     }
   }
 
-  async function setAllowlist(rawAllowlist) {
-    try {
-      await ensureInitialized();
-      const state = await getState();
-      state.allowlist = normalizeAllowlist(rawAllowlist);
-      await writeState(state);
-      return { ok: true, allowlist: state.allowlist };
-    } catch (error) {
-      return { ok: false, error: error?.message || "Failed to update allowlist." };
-    }
-  }
-
-  async function addAllowlistEntry(rawDomainPattern) {
-    try {
-      await ensureInitialized();
-      const domainPattern = CCRules.normalizeDomainPattern(rawDomainPattern);
-
-      if (!domainPattern) {
-        return { ok: false, error: "Enter a valid domain pattern." };
-      }
-
-      const state = await getState();
-      if (state.allowlist.includes(domainPattern)) {
-        return { ok: true, added: false, allowlist: state.allowlist };
-      }
-
-      state.allowlist.push(domainPattern);
-      await writeState(state);
-      return { ok: true, added: true, allowlist: state.allowlist };
-    } catch (error) {
-      return { ok: false, error: error?.message || "Failed to add allowlist domain." };
-    }
-  }
-
-  async function removeAllowlistEntry(rawDomainPattern) {
-    try {
-      await ensureInitialized();
-      const domainPattern = CCRules.normalizeDomainPattern(rawDomainPattern);
-
-      if (!domainPattern) {
-        return { ok: false, error: "Invalid domain pattern." };
-      }
-
-      const state = await getState();
-      const nextAllowlist = state.allowlist.filter((entry) => entry !== domainPattern);
-
-      if (nextAllowlist.length === state.allowlist.length) {
-        return { ok: false, error: "Domain pattern not found in allowlist." };
-      }
-
-      state.allowlist = nextAllowlist;
-      await writeState(state);
-      return { ok: true, allowlist: state.allowlist };
-    } catch (error) {
-      return { ok: false, error: error?.message || "Failed to remove allowlist domain." };
-    }
-  }
-
   globalThis.CCStorage = Object.freeze({
     CURRENT_SCHEMA_VERSION,
-    addAllowlistEntry,
     addRule,
     deleteRule,
-    getAllowlist,
     getRules,
     getState,
+    getUniqueDomains,
     initializeStorage: ensureInitialized,
-    removeAllowlistEntry,
-    setAllowlist,
     setRuleEnabled,
     setRules,
     updateRule

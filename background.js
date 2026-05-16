@@ -6,6 +6,7 @@ const CONTENT_SCRIPT_FILES = [
   "src/storage.js",
   "src/content-script.js"
 ];
+
 function domainPatternToOriginPatterns(rawDomainPattern) {
   const domainPattern = CCRules.normalizeDomainPattern(rawDomainPattern);
   if (!domainPattern) {
@@ -15,11 +16,11 @@ function domainPatternToOriginPatterns(rawDomainPattern) {
   return [`https://${domainPattern}/*`, `http://${domainPattern}/*`];
 }
 
-function uniqueMatchPatterns(allowlist) {
+function uniqueMatchPatterns(domains) {
   const patterns = [];
   const seen = new Set();
 
-  for (const domainPattern of allowlist) {
+  for (const domainPattern of domains) {
     for (const matchPattern of domainPatternToOriginPatterns(domainPattern)) {
       if (!matchPattern || seen.has(matchPattern)) {
         continue;
@@ -31,6 +32,7 @@ function uniqueMatchPatterns(allowlist) {
 
   return patterns.sort();
 }
+
 async function filterGrantedMatchPatterns(matchPatterns) {
   const granted = [];
 
@@ -48,13 +50,13 @@ async function filterGrantedMatchPatterns(matchPatterns) {
   return granted;
 }
 
-async function injectScriptsIntoMatchingTabs(allowlist) {
+async function injectScriptsIntoMatchingTabs(domains) {
   try {
     const tabs = await chrome.tabs.query({});
     for (const tab of tabs) {
       if (!tab.url || tab.url.startsWith("chrome://")) continue;
 
-      for (const domainPattern of allowlist) {
+      for (const domainPattern of domains) {
         const patterns = domainPatternToOriginPatterns(domainPattern);
         for (const pattern of patterns) {
           const urlRegex = new RegExp(
@@ -102,8 +104,8 @@ async function syncContentScriptRegistration() {
   console.log("[CCR] Starting content script registration sync...");
 
   try {
-    const allowlist = await CCStorage.getAllowlist();
-    const candidateMatches = uniqueMatchPatterns(allowlist);
+    const domains = await CCStorage.getUniqueDomains();
+    const candidateMatches = uniqueMatchPatterns(domains);
     const matches = await filterGrantedMatchPatterns(candidateMatches);
 
     // Always unregister first to avoid duplicate ID errors
@@ -128,7 +130,7 @@ async function syncContentScriptRegistration() {
     }
 
     // Inject into currently open matching tabs
-    await injectScriptsIntoMatchingTabs(allowlist);
+    await injectScriptsIntoMatchingTabs(domains);
   } catch (error) {
     console.error("[CCR] Failed to sync content scripts:", error);
   } finally {
@@ -166,7 +168,7 @@ chrome.permissions.onRemoved.addListener(() => {
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName !== "sync" || (!changes.allowlist && !changes.rules)) {
+  if (areaName !== "sync" || !changes.rules) {
     return;
   }
   void ensureReadyAndSync();
@@ -195,9 +197,9 @@ async function injectIfMatching(tabId, url) {
   if (!url || url.startsWith("chrome://") || url.startsWith("edge://") || url.startsWith("about:")) return;
 
   try {
-    const allowlist = await CCStorage.getAllowlist();
+    const domains = await CCStorage.getUniqueDomains();
     let isMatch = false;
-    for (const domainPattern of allowlist) {
+    for (const domainPattern of domains) {
       const patterns = domainPatternToOriginPatterns(domainPattern);
       for (const pattern of patterns) {
         const urlRegex = new RegExp(
@@ -215,9 +217,6 @@ async function injectIfMatching(tabId, url) {
     }
 
     if (isMatch) {
-      // We still use executeScript as a fallback for tabs that might have missed the dynamic registration
-      // or were already open when the permission was granted.
-      // The content script has a guard to prevent double-loading.
       await injectWhenReady(tabId);
     }
   } catch (_err) {
@@ -227,7 +226,6 @@ async function injectIfMatching(tabId, url) {
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   const url = changeInfo.url || tab.url;
-  // We act on both 'loading' and URL changes
   if (changeInfo.status === "loading" || changeInfo.url) {
     void injectIfMatching(tabId, url);
   }
@@ -238,7 +236,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     void injectIfMatching(sender.tab.id, message.url);
     return;
   }
-
 
   if (!message || message.type !== "ccr-sync-registration") {
     return false;

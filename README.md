@@ -1,52 +1,80 @@
-# Control Character Rules (Chrome Extension)
-Control Character Rules is a Manifest V3 Chrome extension that reveals or replaces hidden characters (including control chars such as `\u0001`) on selected websites using user-defined rules.
+# Control Character Rules (CharRules)
 
-## Key features
-- Domain/route scoped rule engine.
-- Find modes:
-  - Plain text
-  - Unicode escape / raw character (`\u0001`, `\x01`, pasted chars)
-  - Regex (`g`, `i`, `m`, `u` flags only)
-- Target selector per rule (`*`, `td`, `p`, etc.).
-- Dynamic page support using a single throttled `MutationObserver`.
-- Local-only processing, persisted in `chrome.storage.sync`.
-- Domain allowlist with permission requests per domain pattern.
+A professional Chrome extension for developers, DevOps engineers, and data professionals to instantly reveal, replace, or strip invisible control characters from websites with precision.
 
-## Project structure
-- `manifest.json` - extension manifest (MV3)
-- `background.js` - keeps content script registration synced with allowlist
-- `src/rules.js` - rule normalization/validation/matching/compilation
-- `src/storage.js` - sync storage wrappers and schema handling
-- `src/content-script.js` - efficient text-node replacement pipeline
-- `popup/popup.html` - popup UI
-- `popup/popup.css` - popup styles
-- `popup/popup.js` - popup behavior (add/list/toggle/delete)
+---
 
-## Load as unpacked extension
-1. Open `chrome://extensions`.
-2. Enable **Developer mode**.
-3. Click **Load unpacked**.
-4. Select this folder.
+## 🚀 Core Features
 
-## How it works
-1. Add a domain to **Domain allowlist**.
-2. Create rules for that domain.
-3. Edit, toggle, or delete rules in the popup.
-4. Rules are applied automatically even on dynamically loaded content.
+### 🛠️ Precision Rule Engine
+- **Domain-Scoped Rules**: Create independent configurations for specific websites (e.g., GitHub, SAP, Slack).
+- **Multiple Match Modes**:
+  - **Plain Text**: Match literal characters.
+  - **Unicode Escape**: Target specific sequences like `\u0001` or `\x01`.
+  - **Regex (Regular Expressions)**: Build powerful patterns for complex character stripping.
+- **Selector Targeting**: Apply rules globally (`*`) or target specific CSS selectors (e.g., `code`, `pre`, `textarea`).
 
-## Robust Engine
-- **Early Injection**: Script starts monitoring mutations immediately on page load.
-- **Mutation Buffering**: Ensures no DOM changes are missed while rules are loading from storage.
-- **Throttled Processing**: Efficiently handles high-frequency DOM mutations.
-- **SPA Support**: Automatically re-applies rules on `pushState` and `popstate` navigations.
+### ⚡ Technical Performance
+- **Zero-Latency Injection**: Rules are injected early to catch characters before the page finishes rendering.
+- **Mutation Detection**: Throttled `MutationObserver` ensures dynamically loaded content (AJAX, SPA navigations) is always processed without impacting performance.
+- **SPA Ready**: Automatically re-applies rules on `pushState`, `replaceState`, and `popstate` events.
+- **Chrome Sync**: Your rules and allowlist persist across all your Chrome browsers.
 
-## Privacy model
-- No backend.
-- No remote code.
-- No network transmission of page content.
-- Settings are stored in `chrome.storage.sync`.
+### 🔒 Privacy & Security
+- **Local Execution**: All processing happens entirely within your browser. No data ever leaves your device.
+- **No Analytics/Tracking**: We don't track your browsing or your rules.
+- **Manifest V3**: Built on the latest, most secure extension architecture.
 
-## Publish readiness
-See:
-- `docs/web-store-publish-checklist.txt`
-- `docs/privacy-policy-template.txt`
+---
+
+## 🔮 Future Roadmap (Upcoming Updates)
+
+The following features are currently in development or planned:
+
+- **Preset Rule Templates**: Ready-to-use configurations for GitHub, Slack, SAP, Oracle, AWS, and more.
+- **Smart Auto-Detection**: Automatically scan pages for hidden characters and suggest relevant rules.
+- **Visual Highlighting**: Toggle a "ghost mode" to see exactly where invisible characters are hiding before you replace them.
+- **Import/Export**: Easily back up or share your rule sets as JSON files.
+- **Context Menu Integration**: Create rules instantly by right-clicking on selected text.
+- **Rule Cloning**: Duplicate existing rules to quickly adapt them for different domains.
+- **Community Marketplace**: Discover and share rule templates with other professionals.
+- **Keyboard Shortcuts**: Quickly toggle rules or open the dashboard with hotkeys.
+
+---
+
+## 🛠️ Installation & Setup
+
+1. **Download**: Clone or download this repository.
+2. **Load Extension**:
+   - Go to `chrome://extensions` in your browser.
+   - Enable **Developer mode** (top-right).
+   - Click **Load unpacked** and select the project folder.
+3. **Add a Domain**:
+   - Open the extension popup.
+   - Enter a domain (e.g., `github.com`) in the **Allowlist**.
+   - Grant the necessary host permissions.
+4. **Create a Rule**:
+   - Select your domain from the dropdown.
+   - Define what to find and what to replace it with.
+   - Hit **Save Rule** and watch the magic happen.
+
+---
+
+## 📂 Project Architecture
+
+```text
+├── popup/           # Extension UI (Dashboard)
+├── src/
+│   ├── rules.js     # Rule compilation & matching logic
+│   ├── storage.js   # Chrome Sync wrappers
+│   └── content-script.js # DOM manipulation & MutationObserver
+├── docs/            # Research & Market Analysis
+└── manifest.json    # Extension configuration
+```
+
+---
+
+## 📄 License
+
+This project is open-source. See the repository for license details.
+
