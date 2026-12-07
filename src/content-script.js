@@ -1,5 +1,5 @@
 (() => {
-  const CS_VERSION = "2";
+  const CS_VERSION = "3";
   if (globalThis.__CCR_CONTENT_SCRIPT_LOADED__ === CS_VERSION) {
     return;
   }
@@ -17,46 +17,73 @@
     "TITLE"
   ]);
 
-  const CONTROL_CHAR_REGEX = /[\u0000-\u001f\u007f]/u;
-  
+  const MUTATION_OBSERVER_OPTIONS = {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["value"]
+  };
+
   let compiledRules = [];
   let observer = null;
+  let observedRoots = new WeakSet();
   let pendingNodes = new Set();
   let queueScheduled = false;
   let processedNodeValues = new WeakMap();
-  
+
   let isInitializing = true;
   let refreshPromise = null;
   let mutationBuffer = [];
   let pendingReprocess = false;
+  let lastKnownUrl = globalThis.location?.href || "";
 
   let selectorCache = new WeakMap();
   let messageListener = null;
+  let domReadyListener = null;
+  let failsafeTimer = null;
+
+  function getTagName(element) {
+    return typeof element?.tagName === "string" ? element.tagName.toUpperCase() : "";
+  }
 
   function shouldSkipElement(element) {
     if (!element || element.nodeType !== Node.ELEMENT_NODE) {
       return true;
     }
 
-    const tagName = element.tagName;
+    const tagName = getTagName(element);
     if (EXCLUDED_TAG_NAMES.has(tagName)) {
       return true;
     }
 
-    const isInputOrTextarea = tagName === "INPUT" || tagName === "TEXTAREA";
-    if (isInputOrTextarea) {
-       if (element.readOnly) return false;
-       if (element.isContentEditable) return true;
-       if (element.type === "password") return true;
-       if (document.activeElement === element) return true;
-       return false;
+    if (tagName === "INPUT" || tagName === "TEXTAREA") {
+      if (element.type === "password") return true;
+      if (element.readOnly) return false;
+      if (element.isContentEditable) return true;
+      if (document.activeElement === element) return true;
+      return false;
     }
 
-    if (element.isContentEditable || element.closest("[contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only']")) {
+    if (
+      element.isContentEditable ||
+      element.closest?.("[contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only']")
+    ) {
       return true;
     }
 
     return false;
+  }
+
+  function getEffectiveParentElement(textNode) {
+    if (textNode.parentElement) {
+      return textNode.parentElement;
+    }
+    const parent = textNode.parentNode;
+    if (parent && parent.nodeType === Node.DOCUMENT_FRAGMENT_NODE && parent.host) {
+      return parent.host;
+    }
+    return null;
   }
 
   function shouldProcessTextNode(textNode) {
@@ -69,12 +96,16 @@
       return false;
     }
 
-    if (!value.trim() && !CONTROL_CHAR_REGEX.test(value)) {
+    const parentElement = getEffectiveParentElement(textNode);
+    if (!parentElement) {
       return false;
     }
 
-    const parentElement = textNode.parentElement;
-    if (!parentElement || shouldSkipElement(parentElement)) {
+    if (getTagName(parentElement) === "TEXTAREA") {
+      return false;
+    }
+
+    if (shouldSkipElement(parentElement)) {
       return false;
     }
 
@@ -99,6 +130,18 @@
     return result;
   }
 
+  function observeRoot(rootNode) {
+    if (!observer || !rootNode || observedRoots.has(rootNode)) {
+      return;
+    }
+    try {
+      observer.observe(rootNode, MUTATION_OBSERVER_OPTIONS);
+      observedRoots.add(rootNode);
+    } catch (_error) {
+      // Ignore unobservable roots
+    }
+  }
+
   function applyRulesToElementValue(element) {
     if (!compiledRules.length || !element) return;
     if (shouldSkipElement(element)) return;
@@ -121,7 +164,9 @@
     }
 
     if (nextValue !== currentValue) {
-      console.log(`[CCR] Applying replacement to <${element.tagName}> value. Length: ${currentValue.length} -> ${nextValue.length}`);
+      console.log(
+        `[CCR] Applying replacement to <${getTagName(element)}> value. Length: ${currentValue.length} -> ${nextValue.length}`
+      );
       element.value = nextValue;
     }
 
@@ -138,22 +183,14 @@
       return;
     }
 
-    const parentElement = textNode.parentElement;
+    const parentElement = getEffectiveParentElement(textNode);
     let nextValue = currentValue;
-    let matchedAny = false;
 
     for (const rule of compiledRules) {
-      const matches = checkRuleMatch(rule, parentElement);
-      
-      if (!matches && textNode.nodeValue?.includes(rule.find.value)) {
-        console.debug("[CCR] Selector MISMATCH - rule selector:", rule.targetSelector, "parent:", parentElement?.tagName, "classes:", parentElement?.className);
-      }
-
-      if (!matches) {
+      if (!checkRuleMatch(rule, parentElement)) {
         continue;
       }
 
-      matchedAny = true;
       const transformed = rule.applyText(nextValue);
       if (transformed !== nextValue) {
         nextValue = transformed;
@@ -161,10 +198,10 @@
     }
 
     if (nextValue !== currentValue) {
-      console.log(`[CCR] Applying replacement to node in <${parentElement?.tagName}>. Length: ${currentValue.length} -> ${nextValue.length}`);
+      console.log(
+        `[CCR] Applying replacement to node in <${getTagName(parentElement)}>. Length: ${currentValue.length} -> ${nextValue.length}`
+      );
       textNode.nodeValue = nextValue;
-    } else if (matchedAny && currentValue.includes("\x01")) {
-       console.debug("[CCR] Node matched selector and contains \x01, but no replacement occurred. Find value:", compiledRules[0].find.value);
     }
 
     processedNodeValues.set(textNode, textNode.nodeValue || "");
@@ -175,25 +212,26 @@
       return;
     }
 
-    // 1. Root-level checks
     if (rootNode.nodeType === Node.TEXT_NODE) {
       applyRulesToTextNode(rootNode);
       return;
     }
 
     if (rootNode.nodeType === Node.ELEMENT_NODE) {
-      const tag = rootNode.tagName;
+      const tag = getTagName(rootNode);
       if (tag === "INPUT" || tag === "TEXTAREA") {
         applyRulesToElementValue(rootNode);
         return;
       }
     }
 
-    // 2. Traversal setup
     let traversalRoot = null;
     if (rootNode.nodeType === Node.DOCUMENT_NODE) {
       traversalRoot = rootNode.body || rootNode.documentElement;
-    } else if (rootNode.nodeType === Node.ELEMENT_NODE || rootNode.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
+    } else if (
+      rootNode.nodeType === Node.ELEMENT_NODE ||
+      rootNode.nodeType === Node.DOCUMENT_FRAGMENT_NODE
+    ) {
       traversalRoot = rootNode;
     }
 
@@ -202,7 +240,15 @@
       return;
     }
 
-    // 3. Single-pass Walker for efficiency
+    if (traversalRoot.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
+      observeRoot(traversalRoot);
+    }
+
+    const shadowRootsToWalk = [];
+    if (traversalRoot.nodeType === Node.ELEMENT_NODE && traversalRoot.shadowRoot) {
+      shadowRootsToWalk.push(traversalRoot.shadowRoot);
+    }
+
     const walker = document.createTreeWalker(
       traversalRoot,
       NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
@@ -212,12 +258,15 @@
             return shouldProcessTextNode(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
           }
           if (node.nodeType === Node.ELEMENT_NODE) {
-            const tag = node.tagName;
+            if (node.shadowRoot) {
+              shadowRootsToWalk.push(node.shadowRoot);
+            }
+            const tag = getTagName(node);
             if (tag === "INPUT" || tag === "TEXTAREA") {
               return NodeFilter.FILTER_ACCEPT;
             }
             if (shouldSkipElement(node)) {
-              return NodeFilter.FILTER_REJECT; // Skip entire subtree
+              return NodeFilter.FILTER_REJECT;
             }
           }
           return NodeFilter.FILTER_SKIP;
@@ -234,12 +283,16 @@
       }
       currentNode = walker.nextNode();
     }
+
+    for (const shadowRoot of shadowRootsToWalk) {
+      observeRoot(shadowRoot);
+      processSubtree(shadowRoot);
+    }
   }
 
-  function processPendingNodes(deadline) {
-    // Clear selector cache at start of batch to prevent stale results 
-    // but keep it during the batch for efficiency
+  function processPendingNodes() {
     selectorCache = new WeakMap();
+    const startTime = Date.now();
 
     while (pendingNodes.size) {
       const iterator = pendingNodes.values().next();
@@ -250,7 +303,7 @@
         processSubtree(node);
       }
 
-      if (deadline && typeof deadline.timeRemaining === "function" && deadline.timeRemaining() < 2) {
+      if (Date.now() - startTime > 12) {
         break;
       }
     }
@@ -266,20 +319,10 @@
     }
 
     queueScheduled = true;
-
-    // Small debounce to group rapid mutation bursts
     setTimeout(() => {
-      const run = (deadline) => {
-        queueScheduled = false;
-        processPendingNodes(deadline);
-      };
-
-      if (typeof globalThis.requestIdleCallback === "function") {
-        globalThis.requestIdleCallback(run, { timeout: 200 });
-      } else {
-        run();
-      }
-    }, 40);
+      queueScheduled = false;
+      processPendingNodes();
+    }, 20);
   }
 
   function queueNode(node) {
@@ -287,7 +330,11 @@
       return;
     }
 
-    if (node.nodeType !== Node.TEXT_NODE && node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) {
+    if (
+      node.nodeType !== Node.TEXT_NODE &&
+      node.nodeType !== Node.ELEMENT_NODE &&
+      node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE
+    ) {
       return;
     }
 
@@ -300,17 +347,29 @@
       queueNode(mutation.target);
     } else if (mutation.type === "attributes") {
       if (mutation.target.nodeType === Node.ELEMENT_NODE) {
-        const tagName = mutation.target.tagName;
+        const tagName = getTagName(mutation.target);
         if (tagName === "INPUT" || tagName === "TEXTAREA") {
           queueNode(mutation.target);
         }
       }
     } else if (mutation.type === "childList") {
       for (const addedNode of mutation.addedNodes) {
-        if (addedNode.nodeType === Node.ELEMENT_NODE || addedNode.nodeType === Node.TEXT_NODE) {
+        if (
+          addedNode.nodeType === Node.ELEMENT_NODE ||
+          addedNode.nodeType === Node.TEXT_NODE ||
+          addedNode.nodeType === Node.DOCUMENT_FRAGMENT_NODE
+        ) {
           queueNode(addedNode);
         }
       }
+    }
+  }
+
+  function checkUrlChangeOnActivity() {
+    const currentUrl = globalThis.location?.href || "";
+    if (currentUrl && currentUrl !== lastKnownUrl) {
+      lastKnownUrl = currentUrl;
+      void refreshCompiledRules({ reprocess: true });
     }
   }
 
@@ -321,12 +380,13 @@
 
     const target = document.documentElement;
     if (!target) {
-      // At document_start, documentElement might be null briefly
       setTimeout(startObserver, 1);
       return;
     }
 
     observer = new MutationObserver((mutations) => {
+      checkUrlChangeOnActivity();
+
       if (isInitializing || refreshPromise) {
         mutationBuffer.push(...mutations);
         return;
@@ -337,13 +397,20 @@
       }
     });
 
-    observer.observe(target, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ["value"]
-    });
+    observeRoot(target);
+  }
+
+  function drainMutationBuffer() {
+    while (mutationBuffer.length > 0) {
+      const buffered = mutationBuffer;
+      mutationBuffer = [];
+
+      if (compiledRules.length > 0) {
+        for (const mutation of buffered) {
+          handleMutation(mutation);
+        }
+      }
+    }
   }
 
   async function refreshCompiledRules(options = {}) {
@@ -358,8 +425,13 @@
     const runRefresh = async () => {
       try {
         const state = await CCStorage.getState();
-        const hostname = globalThis.location.hostname.toLowerCase();
-        const hasRulesForHost = state.rules.some(r => CCRules.domainMatches(hostname, r.scope?.domainPattern));
+        const currentHref = globalThis.location?.href || "";
+        const hostname = (globalThis.location?.hostname || "").toLowerCase();
+        lastKnownUrl = currentHref;
+
+        const hasRulesForHost = state.rules.some((r) =>
+          CCRules.domainMatches(hostname, r.scope?.domainPattern)
+        );
 
         const shouldReprocess = pendingReprocess;
         pendingReprocess = false;
@@ -371,35 +443,29 @@
           return;
         }
 
-        compiledRules = CCRules.compileRulesForUrl(state.rules, globalThis.location.href);
+        compiledRules = CCRules.compileRulesForUrl(state.rules, currentHref);
         processedNodeValues = new WeakMap();
-        
-        console.log(`[CCR] Rules refreshed. URL: ${globalThis.location.href}, Count: ${compiledRules.length}`);
-        for (let i = 0; i < compiledRules.length; i++) {
+
+        console.log(`[CCR] Rules refreshed. URL: ${currentHref}, Count: ${compiledRules.length}`);
+        for (let i = 0; i < compiledRules.length; i += 1) {
           const r = compiledRules[i];
-          console.log(`[CCR] Rule ${i}: selector="${r.targetSelector}" find="${r.find.value.slice(0, 40)}" mode=${r.find.mode}`);
+          console.log(
+            `[CCR] Rule ${i}: selector="${r.targetSelector}" find="${r.find.value.slice(0, 40)}" mode=${r.find.mode}`
+          );
         }
 
-        // Process buffered mutations
-        while (mutationBuffer.length > 0) {
-          const buffered = mutationBuffer;
-          mutationBuffer = [];
-          
-          if (compiledRules.length > 0) {
-            for (const mutation of buffered) {
-              handleMutation(mutation);
-            }
-          }
-        }
+        drainMutationBuffer();
 
         if (shouldReprocess && compiledRules.length > 0) {
-          queueNode(document.body || document.documentElement);
+          const root = document.body || document.documentElement;
+          if (root) {
+            queueNode(root);
+          }
         }
       } catch (error) {
         console.error("[CCR] Failed to refresh rules:", error);
       } finally {
         refreshPromise = null;
-        // If another reprocess was requested while we were running, run again
         if (pendingReprocess) {
           refreshPromise = runRefresh();
         }
@@ -411,105 +477,184 @@
   }
 
   function handleStorageChanged(changes, areaName) {
-    if (areaName !== "sync") return;
-    if (!changes.rules) return;
-
+    if (areaName !== "sync" || !changes.rules) {
+      return;
+    }
     void refreshCompiledRules({ reprocess: true });
   }
 
   function handlePossibleUrlChange() {
+    lastKnownUrl = globalThis.location?.href || "";
     void refreshCompiledRules({ reprocess: true });
   }
 
-  function patchHistoryMethod(methodName) {
-    const originalMethod = globalThis.history[methodName];
-    if (typeof originalMethod !== "function" || originalMethod.__ccrWrapped) {
+  function handleFocusOut(event) {
+    if (!compiledRules.length) {
       return;
     }
-
-    const wrappedMethod = function wrappedHistoryMethod(...args) {
-      const result = originalMethod.apply(this, args);
-      setTimeout(handlePossibleUrlChange, 100);
-      return result;
-    };
-
-    wrappedMethod.__ccrWrapped = true;
-    globalThis.history[methodName] = wrappedMethod;
+    const target = event?.target;
+    const tag = getTagName(target);
+    if (tag === "INPUT" || tag === "TEXTAREA") {
+      queueNode(target);
+    }
   }
 
   function installUrlChangeHooks() {
-    patchHistoryMethod("pushState");
-    patchHistoryMethod("replaceState");
     globalThis.addEventListener("popstate", handlePossibleUrlChange, true);
     globalThis.addEventListener("hashchange", handlePossibleUrlChange, true);
+    if (globalThis.navigation && typeof globalThis.navigation.addEventListener === "function") {
+      globalThis.navigation.addEventListener("navigatesuccess", handlePossibleUrlChange);
+    }
+    document.addEventListener("focusout", handleFocusOut, true);
+  }
+
+  function scanVisibleHiddenCharacters() {
+    const counts = new Map();
+    const scanRegex = CCRules.SCAN_INVISIBLE_CHAR_REGEX;
+    const visitedShadows = new WeakSet();
+
+    function collectMatches(text) {
+      if (!text) return;
+      scanRegex.lastIndex = 0;
+      const matches = text.match(scanRegex);
+      if (matches) {
+        for (const ch of matches) {
+          counts.set(ch, (counts.get(ch) || 0) + 1);
+        }
+      }
+    }
+
+    function scanRoot(root) {
+      if (!root) return;
+      const shadowRoots = [];
+      if (root.nodeType === Node.ELEMENT_NODE && root.shadowRoot && !visitedShadows.has(root.shadowRoot)) {
+        visitedShadows.add(root.shadowRoot);
+        shadowRoots.push(root.shadowRoot);
+      }
+
+      const walker = document.createTreeWalker(
+        root,
+        NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+        {
+          acceptNode(node) {
+            if (node.nodeType === Node.TEXT_NODE) {
+              return shouldProcessTextNode(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+            }
+            if (node.nodeType === Node.ELEMENT_NODE) {
+              if (node.shadowRoot && !visitedShadows.has(node.shadowRoot)) {
+                visitedShadows.add(node.shadowRoot);
+                shadowRoots.push(node.shadowRoot);
+              }
+              const tag = getTagName(node);
+              if (tag === "INPUT" || tag === "TEXTAREA") {
+                return node.type === "password" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+              }
+              if (shouldSkipElement(node)) {
+                return NodeFilter.FILTER_REJECT;
+              }
+            }
+            return NodeFilter.FILTER_SKIP;
+          }
+        }
+      );
+
+      let node = walker.nextNode();
+      while (node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          collectMatches(node.nodeValue);
+        } else {
+          collectMatches(node.value);
+        }
+        node = walker.nextNode();
+      }
+
+      for (const sr of shadowRoots) {
+        scanRoot(sr);
+      }
+    }
+
+    scanRoot(document.body || document.documentElement);
+
+    const found = Array.from(counts.keys());
+    const countObj = {};
+    let totalCount = 0;
+    for (const [char, count] of counts.entries()) {
+      countObj[char] = count;
+      totalCount += count;
+    }
+
+    return { ok: true, found, counts: countObj, totalCount };
   }
 
   async function initialize() {
     try {
-      // Start observer IMMEDIATELY to catch early mutations
       startObserver();
-      
-      await CCStorage.initializeStorage();
-      await refreshCompiledRules({ reprocess: true });
-      
-      // Ensure we drain anything that arrived between refresh and setting isInitializing to false
-      isInitializing = false;
-      while (mutationBuffer.length > 0) {
-        const buffered = mutationBuffer;
-        mutationBuffer = [];
-        if (compiledRules.length > 0) {
-          for (const mutation of buffered) {
-            handleMutation(mutation);
-          }
-        }
-      }
-      
       installUrlChangeHooks();
       chrome.storage.onChanged.addListener(handleStorageChanged);
 
-      // Register cleanup so the next injected version can tear down this instance
-      globalThis.__CCR_CONTENT_SCRIPT_CLEANUP__ = () => {
-        if (observer) { observer.disconnect(); observer = null; }
-        chrome.storage.onChanged.removeListener(handleStorageChanged);
-        if (messageListener) { chrome.runtime.onMessage.removeListener(messageListener); messageListener = null; }
-        globalThis.__CCR_CONTENT_SCRIPT_CLEANUP__ = undefined;
-      };
-
-      // Listen for scan requests from popup
-      messageListener = (message, sender, sendResponse) => {
-        if (message.type === "ccr-scan-page") {
-          const found = new Set();
-          const walker = document.createTreeWalker(
-            document.body || document.documentElement,
-            NodeFilter.SHOW_TEXT,
-            {
-              acceptNode(node) {
-                return shouldProcessTextNode(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
-              }
-            }
-          );
-
-          let node = walker.nextNode();
-          while (node) {
-            const matches = node.nodeValue.match(/[\u0000-\u001f\u007f]/gu);
-            if (matches) {
-              matches.forEach(m => found.add(m));
-            }
-            node = walker.nextNode();
-          }
-          
-          sendResponse({ ok: true, found: Array.from(found) });
+      messageListener = (message, _sender, sendResponse) => {
+        if (message?.type === "ccr-scan-page") {
+          sendResponse(scanVisibleHiddenCharacters());
+          return false;
         }
-        return true;
+        if (message?.type === "ccr-url-changed") {
+          handlePossibleUrlChange();
+          sendResponse({ ok: true });
+          return false;
+        }
+        if (message?.type === "ccr-reprocess-page") {
+          void refreshCompiledRules({ reprocess: true }).then(() => {
+            sendResponse({ ok: true });
+          });
+          return true;
+        }
+        return false;
       };
       chrome.runtime.onMessage.addListener(messageListener);
 
-      // Failsafe: re-scan the entire body after a short delay in case 
-      // the initial reprocess happened while the DOM was still mostly empty 
-      // or being rapidly manipulated by a framework.
-      setTimeout(() => {
+      globalThis.__CCR_CONTENT_SCRIPT_CLEANUP__ = () => {
+        if (observer) {
+          observer.disconnect();
+          observer = null;
+        }
+        observedRoots = new WeakSet();
+        if (failsafeTimer) {
+          clearTimeout(failsafeTimer);
+          failsafeTimer = null;
+        }
+        if (domReadyListener) {
+          document.removeEventListener("DOMContentLoaded", domReadyListener);
+          domReadyListener = null;
+        }
+        globalThis.removeEventListener("popstate", handlePossibleUrlChange, true);
+        globalThis.removeEventListener("hashchange", handlePossibleUrlChange, true);
+        globalThis.navigation?.removeEventListener?.("navigatesuccess", handlePossibleUrlChange);
+        document.removeEventListener("focusout", handleFocusOut, true);
+        chrome.storage.onChanged.removeListener(handleStorageChanged);
+        if (messageListener) {
+          chrome.runtime.onMessage.removeListener(messageListener);
+          messageListener = null;
+        }
+        globalThis.__CCR_CONTENT_SCRIPT_CLEANUP__ = undefined;
+      };
+
+      await refreshCompiledRules({ reprocess: true });
+
+      isInitializing = false;
+      drainMutationBuffer();
+
+      if (document.readyState === "loading") {
+        domReadyListener = () => {
+          if (compiledRules.length > 0) {
+            queueNode(document.body || document.documentElement);
+          }
+        };
+        document.addEventListener("DOMContentLoaded", domReadyListener, { once: true });
+      }
+
+      failsafeTimer = setTimeout(() => {
+        failsafeTimer = null;
         if (compiledRules.length > 0) {
-          console.log("[CCR] Running failsafe scan...");
           queueNode(document.body || document.documentElement);
         }
       }, 500);
@@ -519,11 +664,5 @@
     }
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => {
-      void initialize();
-    }, { once: true });
-  } else {
-    void initialize();
-  }
+  void initialize();
 })();

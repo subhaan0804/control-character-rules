@@ -5,6 +5,45 @@
 
   const VALID_FIND_MODES = new Set(["plain", "unicode", "regex"]);
   const ALLOWED_REGEX_FLAGS = new Set(["g", "i", "m", "u"]);
+  const DISPLAY_INVISIBLE_CHAR_REGEX = /[\u0000-\u001f\u007f-\u009f\u00a0\u00ad\u200b-\u200f\u2028-\u202f\u2060\ufeff]/gu;
+  const SCAN_INVISIBLE_CHAR_REGEX = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202f\u2060\ufeff]/gu;
+
+  const CHAR_DESCRIPTIONS = {
+    0x0000: { short: "NUL", name: "Null byte" },
+    0x0001: { short: "SOH", name: "Start of Heading" },
+    0x0002: { short: "STX", name: "Start of Text" },
+    0x0003: { short: "ETX", name: "End of Text" },
+    0x0004: { short: "EOT", name: "End of Transmission" },
+    0x0005: { short: "ENQ", name: "Enquiry" },
+    0x0006: { short: "ACK", name: "Acknowledge" },
+    0x0007: { short: "BEL", name: "Bell" },
+    0x0008: { short: "BS", name: "Backspace" },
+    0x0009: { short: "TAB", name: "Horizontal Tab" },
+    0x000a: { short: "LF", name: "Line Feed (Newline)" },
+    0x000b: { short: "VT", name: "Vertical Tab" },
+    0x000c: { short: "FF", name: "Form Feed" },
+    0x000d: { short: "CR", name: "Carriage Return" },
+    0x000e: { short: "SO", name: "Shift Out" },
+    0x000f: { short: "SI", name: "Shift In" },
+    0x001b: { short: "ESC", name: "Escape" },
+    0x001c: { short: "FS", name: "File Separator" },
+    0x001d: { short: "GS", name: "Group Separator" },
+    0x001e: { short: "RS", name: "Record Separator" },
+    0x001f: { short: "US", name: "Unit Separator" },
+    0x007f: { short: "DEL", name: "Delete" },
+    0x0085: { short: "NEL", name: "Next Line" },
+    0x00a0: { short: "NBSP", name: "Non-Breaking Space" },
+    0x00ad: { short: "SHY", name: "Soft Hyphen" },
+    0x200b: { short: "ZWSP", name: "Zero-Width Space" },
+    0x200c: { short: "ZWNJ", name: "Zero-Width Non-Joiner" },
+    0x200d: { short: "ZWJ", name: "Zero-Width Joiner" },
+    0x200e: { short: "LRM", name: "Left-to-Right Mark" },
+    0x200f: { short: "RLM", name: "Right-to-Left Mark" },
+    0x2028: { short: "LS", name: "Line Separator" },
+    0x2029: { short: "PS", name: "Paragraph Separator" },
+    0x2060: { short: "WJ", name: "Word Joiner" },
+    0xfeff: { short: "BOM", name: "Byte Order Mark / ZWNBSP" }
+  };
 
   function ensureString(value) {
     if (typeof value === "string") {
@@ -60,6 +99,9 @@
     const hasWildcard = value.startsWith("*.");
     if (hasWildcard) {
       value = value.slice(2);
+      if (!value || value.includes("://") || value.startsWith(".")) {
+        return "";
+      }
     }
 
     if (value.includes("://")) {
@@ -260,6 +302,21 @@
 
       if (marker === "0") {
         output += "\0";
+        continue;
+      }
+
+      if (marker === "b") {
+        output += "\b";
+        continue;
+      }
+
+      if (marker === "f") {
+        output += "\f";
+        continue;
+      }
+
+      if (marker === "v") {
+        output += "\v";
         continue;
       }
 
@@ -652,9 +709,45 @@
     return list.some((allowlistPattern) => domainMatches(hostname, allowlistPattern));
   }
 
+  function formatCodeEscape(codePoint) {
+    if (codePoint <= 0xff) {
+      return `\\x${codePoint.toString(16).toUpperCase().padStart(2, "0")}`;
+    }
+    return `\\u${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
+  }
+
+  function describeCharacter(char) {
+    const str = ensureString(char);
+    if (!str) {
+      return null;
+    }
+    const codePoint = str.codePointAt(0);
+    const info = CHAR_DESCRIPTIONS[codePoint];
+    const escape = formatCodeEscape(codePoint);
+    if (info) {
+      return {
+        codePoint,
+        escape,
+        short: info.short,
+        name: info.name,
+        label: `${info.short} (${escape})`
+      };
+    }
+    if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) {
+      return {
+        codePoint,
+        escape,
+        short: escape,
+        name: `Control character U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`,
+        label: escape
+      };
+    }
+    return null;
+  }
+
   function escapeControlCharsForDisplay(value, maxLength = 100) {
     const escaped = ensureString(value).replace(
-      /[\u0000-\u001f\u007f]/gu,
+      DISPLAY_INVISIBLE_CHAR_REGEX,
       (match) => `\\u${match.codePointAt(0).toString(16).padStart(4, "0")}`
     );
 
@@ -667,8 +760,11 @@
 
   globalThis.CCRules = Object.freeze({
     ALLOWED_REGEX_FLAGS: Array.from(ALLOWED_REGEX_FLAGS),
+    DISPLAY_INVISIBLE_CHAR_REGEX,
+    SCAN_INVISIBLE_CHAR_REGEX,
     createRule,
     decodeEscapedText,
+    describeCharacter,
     domainMatches,
     domainPatternToMatchPattern,
     escapeControlCharsForDisplay,
