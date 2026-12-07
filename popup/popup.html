@@ -4,148 +4,220 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>CharRules</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <main class="app">
+    <div class="app">
       <header class="header">
-        <h1><i class="fas fa-wand-magic-sparkles"></i> CharRules <span>Reveal & Replace</span></h1>
+        <div class="header-left">
+          <button id="backBtn" type="button" class="icon-btn hidden" aria-label="Back to rules">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <h1 id="headerTitle">CharRules</h1>
+        </div>
+        <button id="headerNewRuleBtn" type="button" class="btn btn-primary btn-sm">
+          + Add rule
+        </button>
       </header>
 
-      <!-- Current site hero -->
-      <section id="contextHero" class="section hero hidden">
-        <div class="hero-card">
-          <div class="hero-top">
-            <div class="hero-status">
-              <i class="fas fa-shield-halved" id="heroIcon"></i>
-              <div>
-                <h2 id="currentDomainDisplay">current-site.com</h2>
-                <p id="currentStatusText">Not active on this site</p>
+      <main class="main">
+        <!-- MAIN VIEW -->
+        <section id="rulesView" class="view">
+          <div id="unsupportedNotice" class="site-bar muted-bar hidden">
+            Open a website tab to add site rules, or manage existing rules below.
+          </div>
+
+          <div id="siteCard" class="site-bar hidden">
+            <div class="site-row">
+              <div class="site-info">
+                <span id="siteDomain" class="site-domain">example.com</span>
+                <span id="siteStatus" class="site-status">No rules yet</span>
+              </div>
+              <div class="site-actions">
+                <button id="scanBtn" type="button" class="btn btn-ghost btn-sm hidden">Scan</button>
+                <button id="toggleSiteBtn" type="button" class="btn btn-ghost btn-sm hidden">Pause</button>
+                <button id="quickCleanBtn" type="button" class="btn btn-ghost btn-sm hidden">Strip controls</button>
               </div>
             </div>
-            <button id="disableSiteBtn" class="btn btn-sm btn-danger-outline hidden">
-              <i class="fas fa-power-off"></i> Disable
-            </button>
-          </div>
 
-          <button id="enableCurrentSiteBtn" class="btn-large hidden">
-            <i class="fas fa-power-off"></i> Enable on this site
-          </button>
-
-          <div id="scanResults" class="hero-results hidden">
-            <div class="results-info">
-              <i class="fas fa-circle-dot"></i>
-              <span id="scanCountText"></span>
+            <div id="permissionBanner" class="permission-row hidden">
+              <span>Site access needed to run rules.</span>
+              <button id="grantPermissionBtn" type="button" class="btn btn-primary btn-sm">Grant access</button>
             </div>
-            <div id="foundCharsList" class="found-chars"></div>
+
+            <div id="scanResults" class="scan-row hidden">
+              <span id="scanCountText" class="scan-label"></span>
+              <div id="foundCharsList" class="found-chars"></div>
+            </div>
+
+            <div id="siteMessage" class="message" role="status" aria-live="polite"></div>
           </div>
 
-          <div id="heroMessage" class="message" aria-live="polite"></div>
-        </div>
-      </section>
-
-      <!-- Rules list -->
-      <section class="section">
-        <div class="section-header">
-          <div class="section-title">
-            <i class="fas fa-list-check"></i>
-            <span>Rules</span>
-            <span id="ruleCount" class="badge-count">0</span>
-          </div>
-          <button id="toggleAllBtn" class="btn btn-sm hidden">
-            <i id="toggleAllIcon" class="fas fa-pause"></i>
-            <span id="toggleAllLabel">Pause All</span>
-          </button>
-        </div>
-        <div id="rulesContainer" class="rules-list"></div>
-      </section>
-
-      <!-- Add / Edit Rule -->
-      <section class="section rule-form-section">
-        <div class="section-header">
-          <div class="section-title" id="ruleFormTitle">
-            <i class="fas fa-plus-circle"></i>
-            <span>Add Rule</span>
-          </div>
-        </div>
-
-        <div id="editModeIndicator" class="edit-mode-indicator hidden">
-          <i class="fas fa-pen-to-square"></i>
-          <span>Editing existing rule</span>
-          <button type="button" id="cancelEditBtn" class="btn-link">Cancel</button>
-        </div>
-
-        <form id="ruleForm" class="form-stack" novalidate>
-          <div class="input-group">
-            <label for="ruleDomain">Domain</label>
-            <input
-              id="ruleDomain"
-              name="ruleDomain"
-              type="text"
-              placeholder="example.com"
-              required
-              autocomplete="off"
-              class="input"
-            />
+          <div id="rulesToolbar" class="toolbar hidden">
+            <div id="filterGroup" class="segmented hidden" role="group" aria-label="Filter rules">
+              <button id="filterSiteBtn" type="button" class="seg-btn active">This site (<span id="siteRuleCount">0</span>)</button>
+              <button id="filterAllBtn" type="button" class="seg-btn">All (<span id="allRuleCount">0</span>)</button>
+            </div>
+            <button id="toggleAllBtn" type="button" class="btn-link hidden">Pause all</button>
           </div>
 
-          <div class="input-group">
-            <label for="ruleMode">Mode</label>
-            <select id="ruleMode" name="ruleMode" class="input">
-              <option value="plain">Plain</option>
-              <option value="unicode" selected>Unicode</option>
-              <option value="regex">Regex</option>
-            </select>
+          <div id="searchWrap" class="hidden">
+            <label for="rulesSearch" class="visually-hidden">Filter rules</label>
+            <input id="rulesSearch" type="search" class="input input-sm" placeholder="Filter by domain or character..." autocomplete="off" />
           </div>
 
-          <div id="ruleFlagsField" class="input-group hidden">
-            <label for="ruleFlags">Flags</label>
-            <input id="ruleFlags" name="ruleFlags" type="text" value="g" class="input" />
-          </div>
+          <div id="rulesMessage" class="message" role="status" aria-live="polite"></div>
+          <div id="rulesContainer" class="rules-list"></div>
+        </section>
 
-          <div class="input-group">
-            <label for="ruleFindValue">Find</label>
-            <input
-              id="ruleFindValue"
-              name="ruleFindValue"
-              type="text"
-              placeholder="Paste character here"
-              required
-              class="input"
-            />
-            <div id="findPreview" class="find-preview hidden"></div>
-          </div>
+        <!-- ADD / EDIT FORM VIEW -->
+        <section id="formView" class="view hidden">
+          <form id="ruleForm" class="form" novalidate aria-labelledby="headerTitle">
+            <div class="field">
+              <label for="ruleDomain">Domain</label>
+              <input
+                id="ruleDomain"
+                name="ruleDomain"
+                type="text"
+                placeholder="example.com or *.example.com"
+                required
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="domainError"
+                class="input"
+              />
+              <span id="domainError" class="field-error hidden" role="alert"></span>
+            </div>
 
-          <div class="input-group">
-            <label for="ruleReplaceValue">Replace With</label>
-            <input
-              id="ruleReplaceValue"
-              name="ruleReplaceValue"
-              type="text"
-              placeholder="Replacement (leave empty to strip)"
-              class="input"
-            />
-          </div>
+            <fieldset class="field mode-fieldset">
+              <legend>Match</legend>
+              <div class="segmented segmented-3">
+                <label class="seg-radio">
+                  <input type="radio" name="ruleMode" value="unicode" checked />
+                  <span>Escape</span>
+                </label>
+                <label class="seg-radio">
+                  <input type="radio" name="ruleMode" value="plain" />
+                  <span>Exact</span>
+                </label>
+                <label class="seg-radio">
+                  <input type="radio" name="ruleMode" value="regex" />
+                  <span>Regex</span>
+                </label>
+              </div>
+              <span id="modeHint" class="hint">Use escape codes like \x01, \u200B, \n, \t.</span>
+            </fieldset>
 
-          <div class="rule-actions">
-            <label class="toggle">
-              <input id="ruleEnabled" name="ruleEnabled" type="checkbox" checked />
-              <span class="toggle-slider"></span>
-              <span>Active</span>
-            </label>
+            <div class="field">
+              <label for="ruleFindValue">Find</label>
+              <input
+                id="ruleFindValue"
+                name="ruleFindValue"
+                type="text"
+                placeholder="\x01 or \u200B"
+                required
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="findPreview findError"
+                class="input mono"
+              />
+              <span id="findPreview" class="hint mono hidden"></span>
+              <span id="findError" class="field-error hidden" role="alert"></span>
+            </div>
 
-            <button type="submit" class="btn" id="ruleSubmitBtn">
-              <i class="fas fa-save"></i> Save Rule
-            </button>
-          </div>
-        </form>
-        <div id="ruleMessage" class="message" aria-live="polite"></div>
-      </section>
-    </main>
+            <div id="ruleFlagsField" class="field hidden">
+              <label for="ruleFlags">Flags</label>
+              <input
+                id="ruleFlags"
+                name="ruleFlags"
+                type="text"
+                value="g"
+                placeholder="g (g, i, m, u)"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="flagsError"
+                class="input mono"
+              />
+              <span id="flagsError" class="field-error hidden" role="alert"></span>
+            </div>
+
+            <div class="field">
+              <label for="ruleReplaceValue">Replace with</label>
+              <input
+                id="ruleReplaceValue"
+                name="ruleReplaceValue"
+                type="text"
+                placeholder="Empty to remove"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="replaceError"
+                class="input mono"
+              />
+              <span id="replaceError" class="field-error hidden" role="alert"></span>
+            </div>
+
+            <details id="advancedDetails" class="advanced">
+              <summary>Path &amp; CSS selector</summary>
+              <div class="advanced-body">
+                <div class="field">
+                  <label for="ruleRoutePattern">URL path</label>
+                  <input
+                    id="ruleRoutePattern"
+                    name="ruleRoutePattern"
+                    type="text"
+                    placeholder="/issues/* (optional)"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    class="input input-sm mono"
+                  />
+                </div>
+                <div class="field">
+                  <label for="ruleTargetSelector">CSS selector</label>
+                  <input
+                    id="ruleTargetSelector"
+                    name="ruleTargetSelector"
+                    type="text"
+                    placeholder="* (e.g. pre, code)"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    aria-describedby="selectorError"
+                    class="input input-sm mono"
+                  />
+                  <span id="selectorError" class="field-error hidden" role="alert"></span>
+                </div>
+              </div>
+            </details>
+
+            <div id="ruleMessage" class="message" role="status" aria-live="polite"></div>
+
+            <div class="form-footer">
+              <label class="toggle">
+                <input id="ruleEnabled" name="ruleEnabled" type="checkbox" checked />
+                <span class="toggle-slider"></span>
+                <span>Active</span>
+              </label>
+
+              <div class="form-actions">
+                <button type="button" id="cancelFormBtn" class="btn btn-ghost">Cancel</button>
+                <button type="submit" id="ruleSubmitBtn" class="btn btn-primary">Save</button>
+              </div>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
 
     <script src="../src/rules.js"></script>
     <script src="../src/storage.js"></script>
