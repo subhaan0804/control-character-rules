@@ -1,80 +1,55 @@
 # Control Character Rules (CharRules)
 
-A professional Chrome extension for developers, DevOps engineers, and data professionals to instantly reveal, replace, or strip invisible control characters from websites with precision.
+A Chrome extension (Manifest V3) for finding, replacing, or stripping invisible control characters on selected websites using domain-scoped rules.
 
----
+## Features
 
-## 🚀 Core Features
+- **Domain & Wildcard Scoping:** Match exact hosts (`github.com`) or subdomains (`*.example.com`), with optional URL path wildcards (`/issues/*`) and CSS selector filters (`pre, code`).
+- **Three Match Modes:**
+  - **Escape:** Decode escape sequences such as `\x01`, `\u200B`, `\u{1F600}`, `\0`, `\n`, `\r`, and `\t`.
+  - **Exact:** Match literal text strings.
+  - **Regex:** Match JavaScript regular expressions with configurable `g`, `i`, `m`, and `u` flags.
+- **Page Scanner:** Scan the active tab for hidden control and zero-width characters (excluding standard HTML formatting whitespace) and pre-fill a rule with one click.
+- **Dynamic DOM & SPA Support:** Runs at `document_start` with a `MutationObserver` covering text nodes, `<input>`/`<textarea>` values, iframes, open Shadow DOM, and SPA route transitions.
+- **Local & Synced:** All processing happens locally in the browser. Rules sync across Chrome profiles via `chrome.storage.sync`, and host permissions are requested per domain only when needed.
 
-### 🛠️ Precision Rule Engine
-- **Domain-Scoped Rules**: Create independent configurations for specific websites (e.g., GitHub, SAP, Slack).
-- **Multiple Match Modes**:
-  - **Plain Text**: Match literal characters.
-  - **Unicode Escape**: Target specific sequences like `\u0001` or `\x01`.
-  - **Regex (Regular Expressions)**: Build powerful patterns for complex character stripping.
-- **Selector Targeting**: Apply rules globally (`*`) or target specific CSS selectors (e.g., `code`, `pre`, `textarea`).
+## Installation
 
-### ⚡ Technical Performance
-- **Zero-Latency Injection**: Rules are injected early to catch characters before the page finishes rendering.
-- **Mutation Detection**: Throttled `MutationObserver` ensures dynamically loaded content (AJAX, SPA navigations) is always processed without impacting performance.
-- **SPA Ready**: Automatically re-applies rules on `pushState`, `replaceState`, and `popstate` events.
-- **Chrome Sync**: Your rules and allowlist persist across all your Chrome browsers.
+1. Clone or download this repository.
+2. Open `chrome://extensions` in Chrome and enable **Developer mode**.
+3. Click **Load unpacked** and select the repository root folder.
 
-### 🔒 Privacy & Security
-- **Local Execution**: All processing happens entirely within your browser. No data ever leaves your device.
-- **No Analytics/Tracking**: We don't track your browsing or your rules.
-- **Manifest V3**: Built on the latest, most secure extension architecture.
+## Usage
 
----
+1. Navigate to any `http://` or `https://` page and open the **CharRules** popup.
+2. Use **Strip controls** for a quick rule that removes non-printable C0 control characters (preserving tabs and newlines), or click **+ Add rule** to configure a custom pattern.
+3. Grant the site permission prompt when requested so the content script can run on that domain.
+4. Use **Scan** to detect hidden characters on the current page, or pause/resume rules per site or globally at any time.
 
-## 🔮 Future Roadmap (Upcoming Updates)
+## Testing
 
-The following features are currently in development or planned:
+Requires Node.js (tested on Node 26 using the built-in `node:test` runner):
 
-- **Preset Rule Templates**: Ready-to-use configurations for GitHub, Slack, SAP, Oracle, AWS, and more.
-- **Smart Auto-Detection**: Automatically scan pages for hidden characters and suggest relevant rules.
-- **Visual Highlighting**: Toggle a "ghost mode" to see exactly where invisible characters are hiding before you replace them.
-- **Import/Export**: Easily back up or share your rule sets as JSON files.
-- **Context Menu Integration**: Create rules instantly by right-clicking on selected text.
-- **Rule Cloning**: Duplicate existing rules to quickly adapt them for different domains.
-- **Community Marketplace**: Discover and share rule templates with other professionals.
-- **Keyboard Shortcuts**: Quickly toggle rules or open the dashboard with hotkeys.
-
----
-
-## 🛠️ Installation & Setup
-
-1. **Download**: Clone or download this repository.
-2. **Load Extension**:
-   - Go to `chrome://extensions` in your browser.
-   - Enable **Developer mode** (top-right).
-   - Click **Load unpacked** and select the project folder.
-3. **Add a Domain**:
-   - Open the extension popup.
-   - Enter a domain (e.g., `github.com`) in the **Allowlist**.
-   - Grant the necessary host permissions.
-4. **Create a Rule**:
-   - Select your domain from the dropdown.
-   - Define what to find and what to replace it with.
-   - Hit **Save Rule** and watch the magic happen.
-
----
-
-## 📂 Project Architecture
-
-```text
-├── popup/           # Extension UI (Dashboard)
-├── src/
-│   ├── rules.js     # Rule compilation & matching logic
-│   ├── storage.js   # Chrome Sync wrappers
-│   └── content-script.js # DOM manipulation & MutationObserver
-├── docs/            # Research & Market Analysis
-└── manifest.json    # Extension configuration
+```sh
+node --test tests/*.test.js
 ```
 
----
+## Project Structure
 
-## 📄 License
+```text
+├── manifest.json         # Manifest V3 configuration and CSP
+├── background.js         # Content script registration, SPA navigation, permission handoff
+├── src/
+│   ├── rules.js          # Domain/route matching, escape decoding, rule compilation
+│   ├── storage.js        # Serialized chrome.storage.sync and pending submission helpers
+│   └── content-script.js # DOM observer, Shadow DOM traversal, page scanner
+├── popup/
+│   ├── popup.html        # Extension popup markup
+│   ├── popup.css         # Popup styles
+│   └── popup.js          # Popup state and interactions
+└── tests/                # Unit and integration tests (rules, storage, background, DOM, UI)
+```
+
+## License
 
 This project is open-source. See the repository for license details.
-
